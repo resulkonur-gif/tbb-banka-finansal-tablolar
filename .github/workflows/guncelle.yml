@@ -1,9 +1,11 @@
-name: TBB verisini güncelle
+name: "Dönem kontrolü: TBB ve KAP"
 
-# Yalnız PDF'ten (KAP raporlarından) okuduğumuz son çeyreği TBB'ye sorar. Öteki dönemlerin bütün banka verisi
-# zaten sitede; her seferinde 2018'den baştan çekilmez (eskiden ~25 dk sürüyordu, şimdi 1–2 dk).
-# TBB o çeyreği yayımlamışsa "Veri hattı (tam site)" iş akışını başlatır; veri hattı TBB arşivine yalnız o dönemi
-# ekler, siteyi TBB verisiyle yeniden kurar ve önizlemeyi kaldırır.
+# Her gün sitedeki son dönemle bugüne göre biten son çeyreği karşılaştırır (veri_hatti/tbb_yeni_donem.py, 1–2 dk):
+#   • KAP: sitede olmayan çeyreğin (ya da bankaları eksik önizleme döneminin) banka raporları KAP'ta yayımlandı mı?
+#   • TBB: PDF'ten (KAP raporlarından) okuduğumuz son çeyreği TBB yayımladı mı? Yalnız o çeyrek sorulur; öteki
+#     dönemlerin bütün banka verisi zaten sitede (eskiden her seferinde 2018'den baştan çekiliyordu, ~25 dk).
+# Biri "evet" ise "Veri hattı (tam site)" başlatılır: yeni KAP raporlarını indirip okur ve önizlemeye koyar, ya da
+# TBB arşivine yalnız yeni dönemi ekleyip siteyi TBB verisiyle kurar.
 # Ne zaman çalışır: her gün 08:23 (Türkiye), elle (Actions → "TBB verisini güncelle" → Run workflow) ve bu dosya
 # değiştiğinde.
 on:
@@ -36,14 +38,14 @@ jobs:
       - name: Paketleri kur
         run: |
           python -m pip install --upgrade pip
-          python -m pip install playwright
+          python -m pip install playwright pymupdf openpyxl requests
           python -m playwright install chromium
 
-      - name: TBB son çeyreği yayımladı mı?
+      - name: Yeni dönem var mı? (KAP ve TBB)
         id: tbb
         run: python veri_hatti/tbb_yeni_donem.py --site docs/index.html
 
-      - name: Yayımladıysa veri hattını başlat
+      - name: Varsa veri hattını başlat
         if: steps.tbb.outputs.yeni == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

@@ -6,7 +6,7 @@ name: Veri hattı (tam site)
 # Ne zaman çalışır:
 #   • Elle: Actions → "Veri hattı (tam site)" → Run workflow
 #   • Her pazartesi ve perşembe 06:17 (Türkiye 09:17)
-#   • "TBB verisini güncelle" iş akışı, TBB'nin KAP'tan okuduğumuz son çeyreği yayımladığını görünce (elle başlatır)
+#   • "Dönem kontrolü: TBB ve KAP" iş akışı yeni dönem bulunca (KAP'ta yeni banka raporu ya da TBB'de yeni çeyrek)
 # BDDK ve TCMB sayfaları ayrıca her gün "BDDK ve TCMB sayfaları (günlük)" iş akışıyla tazelenir.
 #   • Bu dosya ya da veri_hatti/ değişip main'e gönderildiğinde
 # EVDS anahtarı: Settings → Secrets and variables → Actions → New repository secret → EVDS_API_KEY (yoksa TCMB verisi

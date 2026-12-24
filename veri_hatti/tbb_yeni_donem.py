@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-TBB, PDF'ten (KAP raporlarından) okuduğumuz son çeyreği yayımladı mı?
+Her gün iki kontrol:
+  1) TBB, PDF'ten (KAP raporlarından) okuduğumuz son çeyreği yayımladı mı?
+  2) KAP'ta sitede olmayan yeni bir çeyreğin banka raporları yayımlandı mı?
+Biri "evet" ise veri hattı başlatılır (yeni=true).
 
 Sitedeki öteki dönemlerin bütün banka verisi zaten TBB'den alınmış durumda; TBB'de olmayan son çeyrek(ler)
 KAP raporlarından okunup siteye önizleme olarak konuyor. Bu betik TBB'ye yalnız o çeyreği sorar:
@@ -9,6 +12,9 @@ KAP raporlarından okunup siteye önizleme olarak konuyor. Bu betik TBB'ye yaln�
     Öyle dönem yoksa TBB'deki son dönemden sonraki çeyrek (bittiyse ve KAP raporları yayımlanmış olabilecekse).
   • TBB o dönemi listeliyorsa "yeni=true" yazar (GitHub Actions çıktısı); iş akışı veri hattını başlatır,
     veri hattı da TBB arşivine yalnız bu dönemi ekler ve siteyi kurar.
+  • KAP: sitedeki son dönemden sonra, bugüne göre biten çeyrek(ler) ve bankaları eksik önizleme dönemleri için 7
+    bankanın KAP finansal tablo kaydına bakılır (listCompanyExcelMembers; dosya indirilmez). KAP'ta sitedekinden
+    fazla banka varsa veri hattı raporları indirip okur ve siteye önizleme olarak koyar.
   • TBB'ye bağlanılamazsa 1 dk sonra bir kez daha dener; olmazsa uyarı verir (iş kırmızıya düşmez), ertesi gün
     yeniden sorulur. TBB bazı GitHub sunucularının bağlantısını zaman zaman yanıtsız bırakıyor.
 
@@ -31,18 +37,63 @@ DEPO = BURADA.parent
 sys.path.insert(0, str(BURADA))
 
 
-def site_donemleri(html: Path) -> tuple[list[str], list[str]]:
-    """(TBB dönemleri, KAP'tan okunmuş önizleme dönemleri) — solo verisine göre."""
+def site_verisi(html: Path) -> dict:
     h = html.read_text(encoding="utf-8")
     i = h.index("const DATA = ") + len("const DATA = ")
-    D, _ = json.JSONDecoder().raw_decode(h, i)
-    S = D["solo"]
+    return json.JSONDecoder().raw_decode(h, i)[0]
+
+
+def site_donemleri(html: Path, D: dict | None = None) -> tuple[list[str], list[str]]:
+    """(TBB dönemleri, KAP'tan okunmuş önizleme dönemleri) — solo verisine göre."""
+    S = (D or site_verisi(html))["solo"]
     sinir = len(S["T7"]) + 3
     tbb, kap = [], []
     for p in S["periods"]:
         dolu = sum(x is not None for x in (S["A"]["v"].get(p) or {}).get("16018", []))
         (tbb if dolu > sinir else kap).append(p)
     return tbb, kap
+
+
+def sitedeki_bankalar(D: dict, p: str, bankalar) -> set:
+    """Sitede p döneminde toplam aktifi olan bankalar (kısa adlar)."""
+    A = D["solo"]["A"]
+    v = (A["v"].get(p) or {}).get("16018") or []
+    return {b[2] for b in bankalar if b[4] in A["codes"] and A["codes"].index(b[4]) < len(v)
+            and v[A["codes"].index(b[4])] is not None}
+
+
+def kap_kontrol(D: dict, tum: list[str], kap_donem: list[str]) -> list[str]:
+    """KAP'ta sitedekinden fazla banka raporu olan dönemler. Dönen: ['2026-12: Akbank, Garanti BBVA', ...]"""
+    import banka_karsilastir as bk
+    son = son_ceyrek()
+    adaylar, q = [], sonraki(tum[-1]) if tum else son
+    while q <= son:                                   # sitede olmayan, bitmiş çeyrekler
+        adaylar.append(q)
+        q = sonraki(q)
+    adaylar += [p for p in kap_donem if len(sitedeki_bankalar(D, p, bk.BANKALAR)) < len(bk.BANKALAR)]
+    out = []
+    for p in sorted(set(adaylar)):
+        yil, ay = int(p[:4]), int(p[5:])
+        sitede = sitedeki_bankalar(D, p, bk.BANKALAR)
+        yeni, hata = [], 0
+        for b in bk.BANKALAR:
+            if b[2] in sitede:
+                continue
+            try:
+                meta = bk.js(bk.istek("GET", f"{bk.KAP_API}/financialTable/listCompanyExcelMembers/"
+                                             f"{bk.oid_bul(b)}/{yil}/{ay // 3}"))
+                if meta:
+                    yeni.append(b[2])
+            except Exception as e:                    # noqa: BLE001
+                hata += 1
+                print(f"  KAP {p} {b[2]}: sorgulanamadı ({str(e)[:80]})")
+        print(f"KAP {p}: sitede {len(sitede)} banka; KAP'ta yeni yayımlanan: {', '.join(yeni) or '—'}"
+              + (f" ({hata} banka sorgulanamadı)" if hata else ""))
+        if hata == len(bk.BANKALAR) - len(sitede) and hata:
+            print("::warning title=KAP::KAP'a ulaşılamadı; yarın yeniden denenecek")
+        if yeni:
+            out.append(f"{p}: {', '.join(yeni)}")
+    return out
 
 
 def sonraki(p: str) -> str:
@@ -77,12 +128,28 @@ def main():
     ap.add_argument("--site", default=str(DEPO / "docs" / "index.html"))
     a = ap.parse_args()
 
-    tbb, kap = site_donemleri(Path(a.site))
+    D = site_verisi(Path(a.site))
+    tbb, kap = site_donemleri(Path(a.site), D)
+    tum = sorted(set(tbb) | set(kap))
+    print(f"Sitedeki son dönem: {tum[-1] if tum else '—'}; TBB'deki son dönem: {tbb[-1] if tbb else '—'}; "
+          f"KAP'tan okunan (önizleme) dönem(ler): {', '.join(kap) or '—'}; bugüne göre son çeyrek: {son_ceyrek()}")
+
+    # 2) KAP: yeni çeyreğin raporları (TBB'den önce bakılır; TBB'ye ulaşılamasa da sonuç kaybolmasın)
+    kap_yeni = []
+    try:
+        kap_yeni = kap_kontrol(D, tum, kap)
+    except Exception as e:                            # noqa: BLE001
+        print(f"::warning title=KAP::KAP kontrolü yapılamadı ({str(e)[:120]})")
+    if kap_yeni:
+        ozet("KAP'ta yeni banka raporları: " + "; ".join(kap_yeni) + " → veri hattı raporları indirip önizlemeye ekleyecek.")
+    else:
+        ozet("KAP'ta sitede olmayan yeni banka raporu yok.")
+
+    # 1) TBB: KAP'tan okunan son çeyrek yayımlandı mı
     hedef = kap or ([sonraki(tbb[-1])] if tbb and sonraki(tbb[-1]) <= son_ceyrek() else [])
-    print(f"TBB'deki son dönem: {tbb[-1] if tbb else '—'}; KAP'tan okunan (önizleme) dönem(ler): {', '.join(kap) or '—'}")
     if not hedef:
         ozet("TBB'ye sorulacak dönem yok (bütün dönemler TBB'de).")
-        cikti_yaz(yeni="false")
+        cikti_yaz(yeni="true" if kap_yeni else "false", donem="KAP " + "; ".join(kap_yeni))
         return
     bas, bit = hedef[0].replace("-", ""), hedef[-1].replace("-", "")
     print(f"TBB'ye yalnız {', '.join(hedef)} soruluyor")
@@ -110,16 +177,19 @@ def main():
             # sunucudan yeniden denemek işe yaramıyor. Kontrol her gün çalıştığı için yarın başka sunucudan denenir.
             print("::warning title=TBB::TBB Veri Sistemi'ne ulaşılamadı (bağlantı zaman aşımı); yarın yeniden denenecek")
             ozet("TBB Veri Sistemi'ne ulaşılamadı (bağlantı zaman aşımı); kontrol yarın yeniden yapılacak.")
-            cikti_yaz(yeni="false")
+            cikti_yaz(yeni="true" if kap_yeni else "false", donem="KAP " + "; ".join(kap_yeni))
             return
 
+    neden = []
     if bulunan:
         donem = ", ".join(f"{b[:4]}-{b[4:]}" for b in bulunan)
-        ozet(f"TBB {donem} dönemini yayımladı → veri hattı başlatılıyor (TBB arşivine yalnız bu dönem eklenir).")
-        cikti_yaz(yeni="true", donem=donem)
+        ozet(f"TBB {donem} dönemini yayımladı → veri hattı TBB arşivine yalnız bu dönemi ekleyecek.")
+        neden.append(f"TBB {donem}")
     else:
         ozet(f"TBB {', '.join(hedef)} dönemini henüz yayımlamadı; sitede KAP önizlemesi kalıyor.")
-        cikti_yaz(yeni="false")
+    if kap_yeni:
+        neden.append("KAP " + "; ".join(kap_yeni))
+    cikti_yaz(yeni="true" if neden else "false", donem=" | ".join(neden))
 
 
 if __name__ == "__main__":
