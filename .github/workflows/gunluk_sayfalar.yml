@@ -1,0 +1,90 @@
+name: BDDK ve TCMB sayfaları (günlük)
+
+# Sitenin BDDK ve TCMB sayfalarını her gün tazeler; tam veri hattını beklemez (o haftada iki kez çalışıyor).
+#   • BDDK: resulkonur-gif/bddk-veri deposunun her gün güncellenen aylık ve haftalık bülten raporları docs/bddk/ altına
+#   • TCMB: EVDS'den günlük/haftalık seriler (kur, TLREF, rezervler, yabancı alımları…) ve aylık makro seriler,
+#           docs/tcmb/ sayfası. EVDS_API_KEY gizli anahtarı gerekir (Settings → Secrets and variables → Actions);
+#           yoksa TCMB adımı atlanır ve uyarı verilir.
+# TCMB arşivi önbellekte (actions/cache) tutulur: ilk çalıştırma 2018'den bütün geçmişi çeker, sonrakiler son 30 günü.
+on:
+  schedule:
+    - cron: "37 15 * * *"   # UTC 15:37 = Türkiye 18:37 (BDDK iş akışları gün içinde biter)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/gunluk_sayfalar.yml", "veri_hatti/bddk_sayfa.py", "veri_hatti/tcmb_sayfa.py",
+            "veri_hatti/tcmb_veri.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gunluk-sayfalar
+  cancel-in-progress: false
+
+jobs:
+  guncelle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+      TCMB_DIZIN: /home/runner/tcmb
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: python -m pip install openpyxl requests
+
+      - name: TCMB arşivini önbellekten al
+        uses: actions/cache/restore@v5
+        with:
+          path: /home/runner/tcmb
+          key: tcmb-arsiv-${{ github.run_id }}
+          restore-keys: tcmb-arsiv-
+
+      - name: Sayfaları üret ve yayınla
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p "$TCMB_DIZIN/arsiv"
+          # ilk çalıştırma: depodaki tohum arşiv ve aylık seriler
+          [ -f "$TCMB_DIZIN/arsiv/gunluk.csv" ] || cp -r veri_hatti/tcmb_arsiv/. "$TCMB_DIZIN/arsiv/"
+          [ -f "$TCMB_DIZIN/makro_veri.json" ] || cp veri_hatti/makro_veri.json "$TCMB_DIZIN/makro_veri.json"
+          export MAKRO_VERI="$TCMB_DIZIN/makro_veri.json" TCMB_ARSIV="$TCMB_DIZIN/arsiv"
+          if [ -n "$EVDS_API_KEY" ]; then
+            (cd veri_hatti && python -c "import os, makro_pano; makro_pano.guncelle(os.environ['EVDS_API_KEY'], print)") \
+              || echo "::warning title=TCMB::aylık makro seriler güncellenemedi"
+            python veri_hatti/tcmb_veri.py --arsiv "$TCMB_ARSIV" --makro-veri "$MAKRO_VERI" \
+              || echo "::warning title=TCMB::günlük/haftalık seriler güncellenemedi"
+          else
+            echo "::warning title=TCMB::EVDS_API_KEY tanımlı değil; TCMB verisi güncellenmedi (Settings → Secrets and variables → Actions → EVDS_API_KEY)"
+          fi
+          # docs/ her denemede deponun en son hâlinin üstüne yazılır (veri hattıyla çakışmaz)
+          for i in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python veri_hatti/bddk_sayfa.py --site docs || echo "::warning title=BDDK::BDDK sayfaları alınamadı"
+            if [ -n "$EVDS_API_KEY" ] && [ -f docs/tcmb/index.html ]; then
+              python veri_hatti/tcmb_sayfa.py --site docs --arsiv "$TCMB_ARSIV" --makro-veri "$MAKRO_VERI"
+            fi
+            git add -A docs/bddk docs/tcmb
+            if git diff --cached --quiet; then
+              echo "BDDK ve TCMB sayfaları değişmedi." >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            git commit -q -m "BDDK/TCMB sayfaları güncellendi (günlük)"
+            if git push -q origin HEAD:main; then
+              echo "BDDK/TCMB sayfaları güncellendi: $(git diff --stat HEAD~1 -- docs | tail -1)" >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            sleep 15
+          done
+          echo "Yayınlanamadı (3 deneme)." >> "$GITHUB_STEP_SUMMARY"; exit 1
+
+      - name: TCMB arşivini önbelleğe yaz
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: /home/runner/tcmb
+          key: tcmb-arsiv-${{ github.run_id }}

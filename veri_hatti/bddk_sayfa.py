@@ -89,6 +89,20 @@ def secim_sayfasi(site: Path, aylik: dict, haftalik: dict) -> str:
 """
 
 
+def surum() -> str:
+    """BDDK raporlarının yayımlanmış sürümü (raw.githubusercontent ETag'leri; HEAD isteği, dosya indirilmez).
+    Veri hattı bunu sitenin parmak izine katar: bddk-veri güncellenince site yeniden kurulur. Alınamazsa boş."""
+    out = []
+    for ad, _ in KAYNAK_HEDEF:
+        try:
+            req = urllib.request.Request(HAM + ad, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out.append(r.headers.get("ETag") or r.headers.get("Last-Modified") or "")
+        except Exception:                                               # noqa: BLE001
+            out.append("")
+    return "|".join(out)
+
+
 def uygula(site: Path, kaynak: Path | None = None, log=print) -> Path | None:
     hedef = Path(site) / "bddk"
     hedef.mkdir(parents=True, exist_ok=True)

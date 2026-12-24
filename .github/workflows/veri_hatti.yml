@@ -5,8 +5,9 @@ name: Veri hattı (tam site)
 # Ana klasör önbellekte (actions/cache) saklanır: ilk çalıştırma her şeyi indirir, sonrakiler yalnız yeniyi.
 # Ne zaman çalışır:
 #   • Elle: Actions → "Veri hattı (tam site)" → Run workflow
-#   • Her pazartesi 06:17 (Türkiye 09:17)
-#   • "TBB verisini güncelle" iş akışı bittiğinde (o, docs/index.html'i yalnız TBB verisiyle yazar; bu yeniden tam siteyi kurar)
+#   • Her pazartesi ve perşembe 06:17 (Türkiye 09:17)
+#   • "TBB verisini güncelle" iş akışı, TBB'nin KAP'tan okuduğumuz son çeyreği yayımladığını görünce (elle başlatır)
+# BDDK ve TCMB sayfaları ayrıca her gün "BDDK ve TCMB sayfaları (günlük)" iş akışıyla tazelenir.
 #   • Bu dosya ya da veri_hatti/ değişip main'e gönderildiğinde
 # EVDS anahtarı: Settings → Secrets and variables → Actions → New repository secret → EVDS_API_KEY (yoksa TCMB verisi
 # depodaki son hâliyle kalır).
@@ -18,10 +19,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "17 6 * * 1"
-  workflow_run:
-    workflows: ["TBB verisini güncelle"]
-    types: [completed]
+    - cron: "17 6 * * 1,4"   # pazartesi ve perşembe (önbellek 7 gün kullanılmayınca silinir)
   push:
     branches: [main]
     paths: [".github/workflows/veri_hatti.yml", "veri_hatti/**.py"]

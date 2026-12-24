@@ -155,7 +155,7 @@ def onizleme_uret(kok: Path, donem: str, site_docs: Path, log) -> Path | None:
 
 
 def imza_al(kok: Path, donem: str, site_docs: Path) -> str:
-    """Önizlemeyi etkileyen girdilerin parmak izi: PDF listesi + ek veri + makro + TBB sitesi + betikler."""
+    """Önizlemeyi etkileyen girdilerin parmak izi: PDF listesi + ek veri + makro + TBB sitesi + betikler + BDDK sürümü."""
     import hashlib
     h = hashlib.sha1(donem.encode())
     for p in sorted((kok / "2_kap_raporlari" / donem).glob("*/*.pdf")):
@@ -171,6 +171,11 @@ def imza_al(kok: Path, donem: str, site_docs: Path) -> str:
               *(BURADA / f for f in ("eylul_ekle.py", "yatirimci_ozeti.py", "makro_pano.py", "tcmb_sayfa.py", "giris_sayfasi.py", "bddk_sayfa.py"))]:
         if p.exists():
             h.update(p.read_bytes())
+    try:                                                     # BDDK raporları ayrı depoda güncelleniyor (her gün)
+        import bddk_sayfa
+        h.update(bddk_sayfa.surum().encode())
+    except Exception:                                        # noqa: BLE001
+        pass
     return h.hexdigest()
 
 
