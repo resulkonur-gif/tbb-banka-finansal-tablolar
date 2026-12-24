@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -83,16 +84,25 @@ def guncelle(depo: Path, klasor: Path, log=print, bastan=False) -> dict | None:
     else:
         log("  TBB arşivi yok: 2018-03'ten bütün dönemler çekiliyor (ilk çalıştırma, uzun sürer)")
     log("$", " ".join(komut))
-    p = subprocess.run(komut, cwd=depo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=6 * 3600)
-    cikti = (p.stdout or "") + (p.stderr or "")
-    for s in cikti.splitlines()[-12:]:
-        log("   ", s)
+    # TBB sunucusu zaman zaman bağlantıda zaman aşımına düşüyor (ör. 21.12.2026, GitHub sunucusundan): 3 deneme
+    hata = False
+    for deneme in (1, 2, 3):
+        p = subprocess.run(komut, cwd=depo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=6 * 3600)
+        cikti = (p.stdout or "") + (p.stderr or "")
+        for s in cikti.splitlines()[-12:]:
+            log("   ", s)
+        if p.returncode == 0 or (mevcut and "aralıkta dönem yok" in cikti) or deneme == 3:
+            break
+        bekle = 120 if deneme == 1 else 300
+        log(f"  ! TBB'ye ulaşılamadı (deneme {deneme}/3); {bekle} sn sonra yeniden denenecek")
+        time.sleep(bekle)
     yeni: list[str] = []
     if p.returncode != 0:
         if mevcut and "aralıkta dönem yok" in cikti:
             log("  TBB: yeni dönem yok")
         else:
-            log("  ! TBB verisi çekilemedi")
+            hata = True
+            log("  ! TBB verisi çekilemedi (3 deneme); arşivdeki veri kullanılıyor")
             if not csv.exists():
                 return None
     elif mevcut:
@@ -114,4 +124,4 @@ def guncelle(depo: Path, klasor: Path, log=print, bastan=False) -> dict | None:
         log("  TBB sitesi güncel (yeniden üretilmedi)")
     D = json.loads(js.read_text(encoding="utf-8"))
     return {"periods": D["solo"]["periods"], "yeni": yeni, "html": site / "index.html", "dipnot": site / "dipnot",
-            "csv": csv, "site": site}
+            "csv": csv, "site": site, "hata": hata}

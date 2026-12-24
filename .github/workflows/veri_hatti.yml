@@ -42,11 +42,11 @@ jobs:
       EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -57,7 +57,7 @@ jobs:
           python -m playwright install chromium
 
       - name: Ana klasörü önbellekten al
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: /home/runner/bankaveri
           key: veri-hatti-${{ github.run_id }}
@@ -73,7 +73,7 @@ jobs:
 
       - name: Ana klasörü önbelleğe yaz
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: /home/runner/bankaveri
           key: veri-hatti-${{ github.run_id }}
@@ -100,7 +100,7 @@ jobs:
 
       - name: Çıktıları sakla (Excel, özet, günlük)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: veri-hatti-ciktilari
           path: |

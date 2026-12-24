@@ -315,7 +315,14 @@ def main():
         log("[1] TBB Veri Sistemi")
         import tbb_artimli
         tbb = tbb_artimli.guncelle(depo, kok / "1_tbb", log, bastan=a.bastan)
-        rapor.append(f"TBB: {'yeni dönem ' + ', '.join(tbb['yeni']) if tbb and tbb['yeni'] else ('yeni dönem yok' if tbb else 'ÇEKİLEMEDİ')}")
+        if not tbb or tbb.get("hata"):
+            ne = ("TBB Veri Sistemi'ne ulaşılamadı; arşivdeki son veri kullanıldı (son dönem "
+                  f"{tbb['periods'][-1]})" if tbb else "TBB verisi ÇEKİLEMEDİ")
+            rapor.append(f"TBB: {ne}")
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(f"::warning title=TBB::{ne}", flush=True)
+        else:
+            rapor.append(f"TBB: {'yeni dönem ' + ', '.join(tbb['yeni']) if tbb['yeni'] else 'yeni dönem yok'}")
     tbb_donem = set(tbb["periods"]) if tbb else set(durum.get("tbb_donemleri", []))
     if tbb:
         durum["tbb_donemleri"] = sorted(tbb_donem)

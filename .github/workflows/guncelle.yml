@@ -25,9 +25,9 @@ jobs:
     runs-on: ubuntu-24.04   # ubuntu-latest Ubuntu 26ya geçiyor; Playwright kurulumu orada takılıyor
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -38,7 +38,18 @@ jobs:
           python -m playwright install chromium   # sistem kütüphaneleri GitHub sunucusunda hazır; apt deposu zaman zaman erişilemiyor
 
       - name: TBB'den veriyi çek
-        run: python tbb_cek.py --cikti tbb_veri.csv
+        run: |
+          # TBB sunucusu zaman zaman GitHub'dan gelen bağlantıda zaman aşımına düşüyor: 3 deneme, aralarında 2 ve 5 dk
+          for i in 1 2 3; do
+            if python tbb_cek.py --cikti tbb_veri.csv; then exit 0; fi
+            if [ "$i" -lt 3 ]; then
+              bekle=$([ "$i" -eq 1 ] && echo 120 || echo 300)
+              echo "::warning title=TBB::TBB Veri Sistemi'ne ulaşılamadı (deneme $i/3); ${bekle} sn sonra yeniden denenecek"
+              sleep "$bekle"
+            fi
+          done
+          echo "::error title=TBB::TBB Veri Sistemi'ne 3 denemede ulaşılamadı"
+          exit 1
 
       - name: Raporu üret
         run: python rapor_olustur.py --girdi tbb_veri.csv --html cikti/index.html
@@ -66,7 +77,7 @@ jobs:
 
       - name: Veri dosyasını sakla (90 gün)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tbb_veri
           path: tbb_veri.csv
