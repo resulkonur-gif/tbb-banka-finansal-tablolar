@@ -9,7 +9,8 @@ KAP raporlarından okunup siteye önizleme olarak konuyor. Bu betik TBB'ye yaln�
     Öyle dönem yoksa TBB'deki son dönemden sonraki çeyrek (bittiyse ve KAP raporları yayımlanmış olabilecekse).
   • TBB o dönemi listeliyorsa "yeni=true" yazar (GitHub Actions çıktısı); iş akışı veri hattını başlatır,
     veri hattı da TBB arşivine yalnız bu dönemi ekler ve siteyi kurar.
-  • TBB'ye bağlanılamazsa 3 kez dener (2 ve 5 dk arayla), olmazsa hata ile biter.
+  • TBB'ye bağlanılamazsa 1 dk sonra bir kez daha dener; olmazsa uyarı verir (iş kırmızıya düşmez), ertesi gün
+    yeniden sorulur. TBB bazı GitHub sunucularının bağlantısını zaman zaman yanıtsız bırakıyor.
 
     python veri_hatti/tbb_yeni_donem.py [--site docs/index.html]
 """
@@ -91,7 +92,7 @@ def main():
         gecici = Path(td) / "tbb_kontrol.csv"
         komut = [sys.executable, str(DEPO / "tbb_cek.py"), "--baslangic", bas, "--bitis", bit, "--tur", "solo",
                  "--dipnotsuz", "--cikti", str(gecici)]
-        for deneme in (1, 2, 3):
+        for deneme in (1, 2):
             p = subprocess.run(komut, cwd=DEPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
             cikti = (p.stdout or "") + (p.stderr or "")
             print("\n".join(cikti.splitlines()[-8:]))
@@ -101,14 +102,16 @@ def main():
             if "aralıkta dönem yok" in cikti:
                 bulunan = []
                 break
-            if deneme < 3:
-                bekle = 120 if deneme == 1 else 300
-                print(f"::warning title=TBB::TBB Veri Sistemi'ne ulaşılamadı (deneme {deneme}/3); {bekle} sn sonra yeniden")
-                time.sleep(bekle)
+            if deneme < 2:
+                print("TBB Veri Sistemi'ne ulaşılamadı (deneme 1/2); 60 sn sonra yeniden")
+                time.sleep(60)
         else:
-            print("::error title=TBB::TBB Veri Sistemi'ne 3 denemede ulaşılamadı")
+            # TBB bazı GitHub sunucularının IP adreslerinden gelen bağlantıyı zaman zaman yanıtsız bırakıyor; aynı
+            # sunucudan yeniden denemek işe yaramıyor. Kontrol her gün çalıştığı için yarın başka sunucudan denenir.
+            print("::warning title=TBB::TBB Veri Sistemi'ne ulaşılamadı (bağlantı zaman aşımı); yarın yeniden denenecek")
+            ozet("TBB Veri Sistemi'ne ulaşılamadı (bağlantı zaman aşımı); kontrol yarın yeniden yapılacak.")
             cikti_yaz(yeni="false")
-            sys.exit(1)
+            return
 
     if bulunan:
         donem = ", ".join(f"{b[:4]}-{b[4:]}" for b in bulunan)
